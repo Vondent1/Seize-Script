@@ -1,0 +1,76 @@
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local player = game.Players.LocalPlayer
+
+local isTripped = false
+local loopConnection = nil
+
+-- This function ensures limbs hit the floor but the RootPart passes through
+-- This prevents the "bouncing/levitating" glitch
+local function handleCollisions(char, state)
+	for _, part in pairs(char:GetDescendants()) do
+		if part:IsA("BasePart") then
+			if part.Name == "HumanoidRootPart" then
+				part.CanCollide = false -- RootPart should never hit the floor while seizing
+			else
+				part.CanCollide = state -- Limbs should hit the floor
+			end
+		end
+	end
+end
+
+UserInputService.InputBegan:Connect(function(input, processed)
+	if processed then return end
+	
+	if input.KeyCode == Enum.KeyCode.P then
+		local character = player.Character
+		local humanoid = character:FindFirstChildOfClass("Humanoid")
+		local root = character:FindFirstChild("HumanoidRootPart")
+		
+		if humanoid and root then
+			isTripped = not isTripped
+			
+			if isTripped then
+				-- 1. INITIAL FALL
+				humanoid.PlatformStand = true
+				root.AssemblyLinearVelocity = root.CFrame.LookVector * 10 + Vector3.new(0, 2, 0)
+				root.AssemblyAngularVelocity = root.CFrame.RightVector * -20
+				
+				task.wait(0.7) -- Wait for them to actually land
+				
+				if isTripped then
+					loopConnection = RunService.Stepped:Connect(function()
+						handleCollisions(character, true)
+						
+						-- SEIZING FORCES
+						-- We use very high frequency but low power to prevent "launching"
+						local shakeX = math.random(-7, 7)
+						local shakeY = math.random(-15, -5) -- FORCE THE CHARACTER DOWN into the floor
+						local shakeZ = math.random(-7, 7)
+						
+						root.AssemblyLinearVelocity = Vector3.new(shakeX, shakeY, shakeZ)
+						root.AssemblyAngularVelocity = Vector3.new(math.random(-25, 25), math.random(-25, 25), math.random(-25, 25))
+					end)
+				end
+			else
+				-- 2. STAND UP
+				if loopConnection then
+					loopConnection:Disconnect()
+					loopConnection = nil
+				end
+				
+				humanoid.PlatformStand = false
+				root.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
+				root.AssemblyAngularVelocity = Vector3.new(0, 0, 0)
+				
+				-- Ensure we can collide again to walk
+				for _, part in pairs(character:GetChildren()) do
+					if part:IsA("BasePart") then part.CanCollide = true end
+				end
+				
+				-- Snap upright
+				root.CFrame = CFrame.new(root.Position + Vector3.new(0, 3, 0)) * CFrame.Angles(0, math.rad(root.Orientation.Y), 0)
+			end
+		end
+	end
+end)
